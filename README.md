@@ -6,7 +6,7 @@ React + TypeScript frontend with a FastAPI backend for supplier confirmation rev
 
 ## Open the app
 
-On a Mac, double-click `start_app.command`. It installs the Python and Node dependencies if needed, builds the React frontend, and opens `http://127.0.0.1:8000`. The dashboard includes the supplied confirmation queue and vendor readout. Users can upload a new PO CSV plus confirmation PDFs or a compatible ERP SQLite extract, review recalculated results, open source PDFs, and download the generated Excel and presentation files.
+The dashboard includes the supplied confirmation queue and vendor readout. Users can upload a new PO CSV plus confirmation PDFs or a compatible ERP SQLite extract, review recalculated results, open source PDFs, and download the generated Excel and presentation files.
 
 From a terminal on any supported platform with Python 3.12+ and Node 20.19+:
 
@@ -16,7 +16,7 @@ cd frontend && npm ci && npm run build && cd ..
 python3 -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-The app binds to the local machine when launched with `start_app.command`. Stop it by closing the terminal window or pressing Ctrl+C. For frontend development, run `npm run dev` in `frontend/` alongside the API on port 8000; Vite serves the UI on port 5173 and proxies `/api`.
+Open `http://127.0.0.1:8000` after starting the API. Stop it with Ctrl+C. For frontend development, run `npm run dev` in `frontend/` alongside the API on port 8000; Vite serves the UI on port 5173 and proxies `/api`.
 
 To check the app, install `requirements-test.txt` and run `python3 react_api_test.py`; run `npm run build` in `frontend/` to type-check and build. Run `python3 smoke_test.py` and `python3 -m unittest regression_test` for reconciliation and report checks.
 
@@ -26,7 +26,7 @@ For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the 
 
 - `deliverables/Lisa_confirmation_queue.xlsx` — buyer action queue, one row per open PO line. Filter `Priority` to HIGH, then MEDIUM. The `Documents` tab lists excluded and unusual PDFs; `Vendor PN candidates` contains mappings requiring approval.
 - `deliverables/Vendor_performance.xlsx` — monthly net received value, supplier scorecard, due-line audit, and metric definitions.
-- `deliverables/Beacon_case_presentation.pptx` — the original 30-minute case presentation. `TALK_TRACK.md` has timing and supporting detail. The app generates a separate vendor-only readout from the currently selected ERP extract.
+- `deliverables/Beacon_case_presentation.pptx` — the original 30-minute case presentation. The app generates a separate vendor-only readout from the currently selected ERP extract.
 
 ## Rebuild
 
