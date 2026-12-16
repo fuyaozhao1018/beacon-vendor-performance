@@ -1,6 +1,6 @@
 # Deploy to a shareable URL
 
-The main application now uses React + TypeScript and FastAPI. It runs as one Docker web service: the Python API serves the built React assets and handles report generation. Streamlit Community Cloud can still run the legacy `app.py`, but it cannot host the React frontend.
+The application uses React + TypeScript and FastAPI. It runs as one Docker web service: the Python API serves the built React assets and handles report generation.
 
 ## Render deployment
 

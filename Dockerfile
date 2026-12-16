@@ -11,7 +11,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr && rm -rf /var/lib/apt/lists/*
 COPY requirements-web.txt ./
 RUN pip install --no-cache-dir -r requirements-web.txt
-COPY . ./
+COPY api.py reconcile.py vendor_readout.py ocr_cache.json ./
+COPY data ./data
 COPY --from=frontend /build/frontend/dist ./frontend/dist
 EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000}"]

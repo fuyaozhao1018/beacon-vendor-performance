@@ -18,13 +18,12 @@ python3 -m uvicorn api:app --host 127.0.0.1 --port 8000
 
 The app binds to the local machine when launched with `start_app.command`. Stop it by closing the terminal window or pressing Ctrl+C. For frontend development, run `npm run dev` in `frontend/` alongside the API on port 8000; Vite serves the UI on port 5173 and proxies `/api`.
 
-To check the new app, install `requirements-test.txt` and run `python3 react_api_test.py`; run `npm run build` in `frontend/` to type-check and build. The previous Streamlit interface remains available through `start_streamlit.command`, and `ui_smoke_test.py` checks it. Run `python3 -m unittest regression_test` for report calculation checks.
+To check the app, install `requirements-test.txt` and run `python3 react_api_test.py`; run `npm run build` in `frontend/` to type-check and build. Run `python3 smoke_test.py` and `python3 -m unittest regression_test` for reconciliation and report checks.
 
 For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the supplied case data and generated deliverables.
 
 ## Full local handoff extras
 
-- `app.py` — local browser interface for both tasks.
 - `deliverables/Lisa_confirmation_queue.xlsx` — buyer action queue, one row per open PO line. Filter `Priority` to HIGH, then MEDIUM. The `Documents` tab lists excluded and unusual PDFs; `Vendor PN candidates` contains mappings requiring approval.
 - `deliverables/Vendor_performance.xlsx` — monthly net received value, supplier scorecard, due-line audit, and metric definitions.
 - `deliverables/Beacon_case_presentation.pptx` — the original 30-minute case presentation. `TALK_TRACK.md` has timing and supporting detail. The app generates a separate vendor-only readout from the currently selected ERP extract.
@@ -34,7 +33,7 @@ For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the 
 Requires Python 3.12 or newer. From this folder:
 
 ```sh
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements-web.txt
 python3 reconcile.py
 python3 vendor_readout.py
 ```

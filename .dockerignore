@@ -5,6 +5,4 @@ __pycache__
 frontend/node_modules
 frontend/dist
 frontend/*.tsbuildinfo
-Beacon_submission.zip
-Beacon_deploy_code.zip
-.streamlit/secrets.toml
+*.zip
