@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
+from html import escape
 
 import altair as alt
 import pandas as pd
@@ -29,14 +30,20 @@ st.markdown("""
   div[data-testid="stMetric"] {background: #FFFCF6; border: 1px solid #DAD1C3; border-radius: 8px; padding: 15px 18px; box-shadow: 0 3px 12px rgba(48, 39, 27, .035);}
   div[data-testid="stMetricLabel"] {color: #73695C; font-size: .8rem; letter-spacing: .025em;}
   div[data-testid="stMetricValue"] {color: #24211D; font-family: Georgia, 'Times New Roman', serif;}
+  .supplier-metric {background: #FFFCF6; border: 1px solid #DAD1C3; border-radius: 8px; padding: 15px 18px; min-height: 112px; box-shadow: 0 3px 12px rgba(48, 39, 27, .035);}
+  .supplier-metric-label {color: #73695C; font-size: .8rem; letter-spacing: .025em; margin-bottom: .38rem;}
+  .supplier-metric-value {color: #24211D; font: clamp(1.2rem, 1.8vw, 1.65rem)/1.2 Georgia, 'Times New Roman', serif; white-space: normal; overflow-wrap: anywhere;}
   div[data-testid="stTabs"] [data-baseweb="tab-list"] {gap: 1.3rem; border-bottom: 1px solid #CFC6B8;}
   div[data-testid="stTabs"] button[data-baseweb="tab"] {font-weight: 650; color: #6B6257; padding: .75rem .2rem;}
   div[data-testid="stTabs"] button[aria-selected="true"] {color: #24211D;}
-  div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {background: #24211D;}
+  div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {background: #8B6B4A;}
   div[data-testid="stVerticalBlockBorderWrapper"] > div {border-color: #DAD1C3;}
   [data-testid="stDataFrame"] {border: 1px solid #DAD1C3; border-radius: 8px; overflow: hidden;}
-  button[kind="primary"] {background: #24211D; border-color: #24211D; color: #FFFCF6; border-radius: 6px;}
-  button[kind="primary"]:hover {background: #494036; border-color: #494036; color: #FFFCF6;}
+  button[kind="primary"] {background: #8B6B4A; border-color: #8B6B4A; color: #FFFFFF; border-radius: 6px;}
+  button[kind="primary"]:hover {background: #755535; border-color: #755535; color: #FFFFFF;}
+  button[kind="primary"] p, button[kind="primary"] span {color: #FFFFFF !important;}
+  button[kind="primary"]:disabled {background: #D7C7B3; border-color: #D7C7B3; color: #5E5143;}
+  button[kind="primary"]:disabled p, button[kind="primary"]:disabled span {color: #5E5143 !important;}
   .insight {background: #EAE2D3; border-left: 4px solid #A88B5A; padding: 1rem 1.2rem; margin: 1.1rem 0 1.3rem; color: #302B25; line-height: 1.55;}
   .insight strong {color: #24211D;}
   .small-note {color: #6D6459; font-size: .91rem;}
@@ -51,14 +58,28 @@ def sheet_frame(blob, name):
     return pd.DataFrame(values, columns=header)
 
 
-def sample_queue():
-    out = ROOT / "deliverables" / "Lisa_confirmation_queue.xlsx"
-    if out.exists():
-        return out.read_bytes()
+def local_signature(paths):
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(str(path.relative_to(ROOT)).encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+@st.cache_data(show_spinner=False)
+def build_sample_queue(signature):
     with TemporaryDirectory() as tmp:
         target = Path(tmp) / "queue.xlsx"
         make_workbook(ROOT / "data", target)
         return target.read_bytes()
+
+
+def sample_queue():
+    sources = [ROOT / "data" / "open_pos.csv", *sorted((ROOT / "data" / "confirmations").glob("*.pdf"))]
+    if (ROOT / "ocr_cache.json").exists():
+        sources.append(ROOT / "ocr_cache.json")
+    sources.append(ROOT / "reconcile.py")
+    return build_sample_queue(local_signature(sources))
 
 
 def uploaded_queue(csv_file, pdf_files):
@@ -89,20 +110,21 @@ def uploaded_readout(db_file):
         months, monthly, score, details = metrics(vendors, lines, txns, by_line, conf, asof)
         out = base / "out"
         workbook(out / "Vendor_performance.xlsx", vendors, months, monthly, score, details, asof)
-        presentation(out / "Beacon_case_presentation.pptx", vendors, months, monthly, score, asof)
-        return (out / "Vendor_performance.xlsx").read_bytes(), (out / "Beacon_case_presentation.pptx").read_bytes()
+        presentation(out / "Vendor_performance_readout.pptx", vendors, months, monthly, score, asof)
+        return (out / "Vendor_performance.xlsx").read_bytes(), (out / "Vendor_performance_readout.pptx").read_bytes()
 
 
-def sample_readout():
-    out = ROOT / "deliverables"
-    book = out / "Vendor_performance.xlsx"
-    deck = out / "Beacon_case_presentation.pptx"
-    if book.exists() and deck.exists():
-        return book.read_bytes(), deck.read_bytes()
+@st.cache_data(show_spinner=False)
+def build_sample_readout(signature):
     class LocalUpload:
         def getvalue(self):
             return (ROOT / "data" / "beacon_erp.db").read_bytes()
     return uploaded_readout(LocalUpload())
+
+
+def sample_readout():
+    source = ROOT / "data" / "beacon_erp.db"
+    return build_sample_readout(local_signature([source, ROOT / "vendor_readout.py"]))
 
 
 def render_queue(blob, source_dir=None, upload_lookup=None):
@@ -167,25 +189,37 @@ def render_readout(book, deck):
     monthly = sheet_frame(book, "Received value by month")
     monthly = monthly[monthly["Receipt month"] != "Total"]
     total = float(score["Net received value"].sum())
-    hot = score.loc[score["Vendor ID"] == "V004"].iloc[0]
+    due = score[score["Due qty"] > 0].copy()
+    due = due.sort_values(["On-time qty %", "Late promise %", "Due qty", "Vendor ID"],
+                          ascending=[True, False, False, True])
+    hot = due.iloc[0] if not due.empty else None
     a, b, c = st.columns(3)
     a.metric("Net received value", f"{total:,.0f}", help="PO-price equivalent; confirm ERP currency for financial reporting")
-    b.metric("First supplier to call", "Continental")
-    c.metric("Continental on-time qty", f"{hot['On-time qty %']:.1%}")
-    st.markdown(
-        f"<div class='insight'><strong>Why Continental first</strong><br>"
-        f"{hot['Promised after required']} of {hot['Dated confirmations']} dated active confirmations "
-        f"promised after the PO required date ({hot['Late promise %']:.1%}).</div>",
-        unsafe_allow_html=True,
-    )
+    supplier_name = escape(str(hot["Vendor"])) if hot is not None else "N/A"
+    b.markdown(f"<div class='supplier-metric'><div class='supplier-metric-label'>Supplier to review</div>"
+               f"<div class='supplier-metric-value'>{supplier_name}</div></div>", unsafe_allow_html=True)
+    c.metric("On-time qty", f"{hot['On-time qty %']:.1%}" if hot is not None else "N/A")
+    if hot is not None:
+        st.markdown(
+            f"<div class='insight'><strong>Why review {escape(str(hot['Vendor']))}</strong><br>"
+            f"Lowest on-time quantity among suppliers with due lines ({hot['On-time qty %']:.1%}). "
+            f"{hot['Promised after required']} of {hot['Dated confirmations']} dated active confirmations "
+            f"promised after the PO required date.</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.info("No due-line service can be calculated from this extract. Add receipt transactions to establish an as-of date.")
     left, right = st.columns([1, 1], gap="large")
     with left:
         st.subheader("Received value by month")
         st.caption("Net receipt value at PO-line price")
         month_data = monthly[["Receipt month", "All vendors"]].rename(columns={"All vendors": "Value"}).copy()
-        month_data["Month"] = month_data["Receipt month"].str.replace("-", "/", regex=False)
-        chart = (alt.Chart(month_data)
-                 .mark_bar(color="#2C2924", cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+        if month_data.empty:
+            st.info("No receipt transactions to chart.")
+        else:
+            month_data["Month"] = month_data["Receipt month"].str.replace("-", "/", regex=False)
+            chart = (alt.Chart(month_data)
+                 .mark_bar(color="#8B6B4A", cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
                  .encode(
                      x=alt.X("Month:N", sort=month_data["Month"].tolist(),
                              axis=alt.Axis(title=None, labelAngle=0, labelLimit=80,
@@ -196,33 +230,34 @@ def render_readout(book, deck):
                  .configure_axis(labelColor="#554D43", domainColor="#AFA596", tickColor="#AFA596",
                                  gridColor="#DDD5C9", titleColor="#554D43")
                  .configure_view(stroke=None))
-        st.altair_chart(chart, width="stretch")
+            st.altair_chart(chart, width="stretch")
     with right:
         st.subheader("On-time quantity by vendor")
         st.caption("Quantity received by required date ÷ ordered quantity")
-        rate_data = score[["Vendor ID", "Vendor", "On-time qty %"]].rename(columns={"On-time qty %": "Rate"}).copy()
-        rate_data["Focus"] = rate_data["Vendor ID"].eq("V004")
-        chart = (alt.Chart(rate_data)
-                 .mark_bar(size=23, cornerRadiusEnd=3)
+        rate_data = due[["Vendor ID", "Vendor", "On-time qty %"]].rename(columns={"On-time qty %": "Rate"}).copy()
+        if rate_data.empty:
+            st.info("No due PO lines to compare.")
+        else:
+            chart = (alt.Chart(rate_data)
+                 .mark_bar(size=23, cornerRadiusEnd=3, color="#8B6B4A")
                  .encode(
                      y=alt.Y("Vendor:N", sort=alt.SortField(field="Rate", order="descending"),
                              axis=alt.Axis(title=None, labelLimit=300, labelFontSize=11, labelPadding=9)),
                      x=alt.X("Rate:Q", scale=alt.Scale(domain=[0, 1]),
                              axis=alt.Axis(title=None, format=".0%", tickCount=5)),
-                     color=alt.condition("datum.Focus", alt.value("#A88B5A"), alt.value("#2C2924")),
                      tooltip=[alt.Tooltip("Vendor:N"), alt.Tooltip("Rate:Q", format=".1%", title="On time")],
                  ).properties(height=300)
                  .configure_axis(labelColor="#554D43", domainColor="#AFA596", tickColor="#AFA596",
                                  gridColor="#DDD5C9", titleColor="#554D43")
                  .configure_view(stroke=None))
-        st.altair_chart(chart, width="stretch")
+            st.altair_chart(chart, width="stretch")
     with st.expander("Vendor scorecard and definitions"):
         st.dataframe(score, width="stretch", hide_index=True)
         st.caption("Net receipt value uses signed receipt transactions. Due-date service excludes cancelled lines and lines not yet due by the extract's latest receipt date. Posting date stands in for physical arrival.")
     x, y = st.columns(2)
     x.download_button("Download vendor performance workbook", book, "Vendor_performance.xlsx",
                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-    y.download_button("Download presentation", deck, "Beacon_case_presentation.pptx",
+    y.download_button("Download presentation", deck, "Vendor_performance_readout.pptx",
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation")
 
 
@@ -266,10 +301,7 @@ with tab_queue:
 
 with tab_readout:
     st.subheader("Historical vendor performance")
-    has_erp = (ROOT / "data" / "beacon_erp.db").exists() or (
-        (ROOT / "deliverables" / "Vendor_performance.xlsx").exists()
-        and (ROOT / "deliverables" / "Beacon_case_presentation.pptx").exists()
-    )
+    has_erp = (ROOT / "data" / "beacon_erp.db").exists()
     modes = (["Use included ERP extract"] if has_erp else []) + ["Upload an ERP extract"]
     mode = st.radio("Data source", modes, horizontal=True, key="erp_mode")
     if mode == "Use included ERP extract":

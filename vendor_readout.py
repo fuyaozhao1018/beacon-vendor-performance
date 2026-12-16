@@ -46,7 +46,8 @@ def load(db):
         row["value"] = row["qty"] * lines[key]["unit_price"]
         txns.append(row)
         by_line[key].append(row)
-    asof = max(x["date"] for x in txns)
+    # No receipt date means there is no defensible as-of date for due-line service.
+    asof = max((x["date"] for x in txns), default=None)
     conf = defaultdict(list)
     for r in con.execute("select * from confirmation where superseded_by is null"):
         key = (r["po_number"], r["line_no"])
@@ -68,7 +69,7 @@ def metrics(vendors, lines, txns, by_line, conf, asof):
     score = {}
     details = []
     for vendor in vendors:
-        due = [l for l in lines.values() if l["vendor_id"] == vendor and l["status"] != "CANCELLED" and date.fromisoformat(l["required_date"]) <= asof]
+        due = [l for l in lines.values() if asof is not None and l["vendor_id"] == vendor and l["status"] != "CANCELLED" and date.fromisoformat(l["required_date"]) <= asof]
         due_qty = ontime_qty = late_value = net_qty = filled = 0
         late_lines = 0
         for l in due:
@@ -89,12 +90,20 @@ def metrics(vendors, lines, txns, by_line, conf, asof):
         promised = [(c, l) for c, l in conf[vendor] if c["promised_date"]]
         late_promises = sum(c["promised_date"] > l["required_date"] for c, l in promised)
         score[vendor] = {"vendor": vendors[vendor], "value": totals[vendor], "due_lines": len(due),
-                         "due_qty": due_qty, "ontime_qty": ontime_qty, "on_time": ontime_qty / due_qty if due_qty else 0,
+                         "due_qty": due_qty, "ontime_qty": ontime_qty, "on_time": ontime_qty / due_qty if due_qty else None,
                          "net_qty": net_qty, "filled": filled, "late_lines": late_lines, "late_value": late_value,
                          "confirmed": len(promised), "late_promises": late_promises,
                          "late_promise_pct": late_promises / len(promised) if promised else 0,
                          "reversal_value": reversal[vendor]}
     return months, monthly, score, details
+
+
+def focus_vendor(score):
+    """Choose a review candidate only when due quantity supports comparison."""
+    eligible = [(vendor, s) for vendor, s in score.items() if s["due_qty"] > 0]
+    if not eligible:
+        return None
+    return min(eligible, key=lambda item: (item[1]["on_time"], -item[1]["late_promise_pct"], -item[1]["due_qty"], item[0]))[0]
 
 
 def style_sheet(ws):
@@ -113,15 +122,19 @@ def style_sheet(ws):
 def workbook(out, vendors, months, monthly, score, details, asof):
     wb = Workbook()
     summary = wb.active; summary.title = "Executive"
-    summary.append(["Beacon vendor performance", "ERP receipt extract through " + asof.isoformat()])
-    summary.append(["First phone call", "Continental Quality Heat Treat (V004)"])
-    s = score["V004"]
-    summary.append(["Why", f"{s['on_time']:.1%} of due quantity received by PO required date; {s['late_promise_pct']:.1%} of active dated confirmations promised later than requested"])
-    summary.append(["Action", "Review capacity and quote lead times; agree recovery plan for open heat-treat POs; validate required dates with production scheduling."])
-    summary.append(["Measure", "Net receipt value = signed receipt quantity × PO-line unit price, in PO price units (USD equivalent assumed)."])
-    summary.append(["FX caveat", "Ostmark confirmations are EUR while PO prices appear USD converted. Confirm ERP PO currency and booked FX before treating values as financial actuals."])
-    summary.append(["Timing caveat", "As-of is latest receipt date; due metrics exclude POs required after it and cancelled POs."])
-    summary.append(["Data caveat", "Use receipt transaction ledger, including reversals. PO-line qty_received disagrees with ledger for some rows."])
+    summary.append(["Vendor performance", "ERP receipt extract through " + asof.isoformat() if asof else "No receipt transactions in extract"])
+    focus = focus_vendor(score)
+    if focus is not None:
+        s = score[focus]
+        summary.append(["Supplier to review", f"{s['vendor']} ({focus})"])
+        summary.append(["Why", f"{s['on_time']:.1%} of due quantity received by PO required date; {s['late_promises']} of {s['confirmed']} dated active confirmations promised later than requested"])
+        summary.append(["Action", "Validate PO need dates and receipt timing; discuss capacity, lead times, and a recovery plan with the supplier."])
+    else:
+        summary.append(["Supplier to review", "None: no due-line service can be calculated from this extract"])
+    summary.append(["Measure", "Net receipt value = signed receipt quantity × PO-line unit price, in PO price units."])
+    summary.append(["Currency caveat", "No currency conversion is applied. Confirm ERP PO currency and FX before using these values as financial actuals."])
+    summary.append(["Timing caveat", "As-of is the latest receipt date; due metrics exclude later required dates and cancelled POs. No receipts means no due-date comparison."])
+    summary.append(["Data caveat", "Receipt transactions, including reversals, drive this readout; reconcile PO-line received totals separately."])
     for row in summary: row[0].font = Font(bold=True, color="17365D")
     summary.column_dimensions["A"].width = 23; summary.column_dimensions["B"].width = 110
     for row in summary: row[1].alignment = Alignment(wrap_text=True, vertical="top")
@@ -135,7 +148,7 @@ def workbook(out, vendors, months, monthly, score, details, asof):
     grand = sum(x["value"] for x in score.values())
     for v in vendors:
         s = score[v]
-        score_ws.append([v, s["vendor"], round(s["value"], 2), s["value"] / grand, s["due_lines"], s["due_qty"], s["ontime_qty"], s["on_time"], s["filled"], s["late_lines"], round(s["late_value"], 2), s["confirmed"], s["late_promises"], s["late_promise_pct"], round(s["reversal_value"], 2)])
+        score_ws.append([v, s["vendor"], round(s["value"], 2), s["value"] / grand if grand > 0 else None, s["due_lines"], s["due_qty"], s["ontime_qty"], s["on_time"], s["filled"], s["late_lines"], round(s["late_value"], 2), s["confirmed"], s["late_promises"], s["late_promise_pct"], round(s["reversal_value"], 2)])
     for row in score_ws.iter_rows(min_row=2):
         for idx in (4, 8, 14): row[idx-1].number_format = "0.0%"
         for idx in (3, 11, 15): row[idx-1].number_format = '#,##0.00'
@@ -145,8 +158,8 @@ def workbook(out, vendors, months, monthly, score, details, asof):
     method = wb.create_sheet("Definitions")
     for line in [
         "Received value by month: receipt_txn signed qty (R and RV) × po_line.unit_price, grouped by transaction month; returns reduce the month recorded.",
-        "No currency conversion applied to PO unit_price. ERP lacks documented PO currency; Ostmark EUR acknowledgment price differs from PO price. Value is operational, not AP paid spend.",
-        "On-time quantity %: for each non-cancelled PO line due by the latest ledger transaction, cap positive net receipts dated on/before required_date at ordered qty; divide summed capped qty by summed ordered qty.",
+        "No currency conversion applied to PO unit_price. Confirm ERP PO currency and FX before financial use. Value is operational, not AP paid spend.",
+        "On-time quantity %: for each non-cancelled PO line due by the latest ledger transaction, cap positive net receipts dated on/before required_date at ordered qty; divide summed capped qty by summed ordered qty. Blank when no due quantity exists.",
         "The due-line audit lists the denominator and numerator by line. Returns/reversals count on their transaction date.",
         "Late receipt lines: due PO lines with net positive receipt quantity after required_date. Late receipt value is an exposure proxy, not a financial loss.",
         "Late promise %: active (not superseded) confirmations with a dated promise later than PO required date; undated confirmations excluded.",
@@ -192,65 +205,50 @@ def slide(prs, title, subtitle=None, bullets=None):
 
 def presentation(out, vendors, months, monthly, score, asof):
     prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5)
-    slide(prs, "Beacon Fasteners | PO confirmations + vendor performance", "Tinicum FDE case • decision-ready handoff", [
-        "Lisa gets a local browser desk and a line-level Excel queue for 35 PDFs and 44 open PO lines.",
-        "The plant manager gets an interactive receipt view and a clear first supplier call.",
-        "All conclusions are traceable to a source PDF or ERP transaction."])
-    slide(prs, "The work, in one picture", "Two jobs share the same principle: preserve evidence, expose uncertainty", [
-        "Task 1: extract six supplier formats → match PO lines → flag quantity, price, date, and missing lines.",
-        "Task 2: calculate net received value from signed receipts and PO-line price; assess due-date service.",
-        "Output: local browser interface, Excel queues and scorecard, plus runnable scripts and source data."])
-    slide(prs, "Lisa's first calls tomorrow", "6 high-priority PO-line exceptions", [
-        "PO-4500050001 line 2: Apex omitted a $7,065 bar-stock line.",
-        "PO-4500050007: Apex confirmed 1,425 vs 1,500 ordered (75 short).",
-        "PO-4500050002: Apex price $4.0102 vs $3.92 (2.3% higher).",
-        "PO-4500050012: Heritage promises 14 days after required date.",
-        "PO-4500050016: Liberty split 2,500 into 1,500 + 1,000; second batch is 7 days late.",
-        "PO-4500050022: Continental promises 21 days after required date."] ,)
-    slide(prs, "The traps handled explicitly", "These are visible in the workbook rather than silently normalized", [
-        "Scanned Continental PDFs: OCR evidence is cached by file hash; no printed price means price unknown.",
-        "Heritage and Ostmark vendor part numbers: candidate mapping, pending human validation.",
-        "QuickShip revision supersedes prior acknowledgment; invoice is excluded.",
-        "Liberty's header-only acknowledgment remains unconfirmed at line level.",
-        "Ostmark EUR price and week-range promise require buyer review; no direct USD price comparison."])
     total = sum(s["value"] for s in score.values())
-    s = slide(prs, "Received value by month", f"Signed receipt quantity × PO unit price; {months[0]} to {months[-1]} • total {total:,.0f} PO-price units")
-    chart = CategoryChartData(); chart.categories = months
-    for v in vendors:
-        chart.add_series(vendors[v].split(" ")[0], [round(monthly[(m,v)]/1e6,3) for m in months])
-    s.shapes.add_chart(XL_CHART_TYPE.COLUMN_STACKED, Inches(.8), Inches(1.7), Inches(11.6), Inches(4.9), chart)
-    s = slide(prs, "Vendor comparison", "On-time = capped quantity received by PO required date ÷ ordered quantity, only lines due by extract")
-    chart = CategoryChartData(); chart.categories = [v.replace(" ", "\n", 1) for v in vendors.values()]
-    chart.add_series("On-time %", [round(score[v]["on_time"]*100,1) for v in vendors])
-    s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(.8), Inches(1.65), Inches(11.6), Inches(4.9), chart)
-    hot = score["V004"]
-    slide(prs, "Call Continental first", f"ERP extract through {asof.isoformat()}", [
-        f"Only {hot['on_time']:.1%} of due quantity arrived by required date; {hot['late_lines']} of {hot['due_lines']} due lines had a late receipt.",
-        f"{hot['late_promises']} of {hot['confirmed']} dated active confirmations ({hot['late_promise_pct']:.1%}) already promised after the PO required date.",
-        f"Late receipt exposure proxy: {hot['late_value']:,.0f} PO-price units, not a measured loss.",
-        "Ask for capacity/lead-time reality, a recovery schedule for open work, and production's true need dates."])
+    period = f"ERP receipt extract through {asof.isoformat()}" if asof else "No receipt transactions in this extract"
+    slide(prs, "Vendor performance | ERP extract", period, [
+        f"{len(vendors)} suppliers in the vendor master; {len(months)} months with receipt transactions.",
+        f"Net received value: {total:,.0f} PO-price units, calculated from signed receipt quantities.",
+        "Use the companion workbook for vendor and PO-line audit details."])
+    if months:
+        s = slide(prs, "Received value by month", f"Signed receipt quantity × PO unit price; {months[0]} to {months[-1]} • total {total:,.0f} PO-price units")
+        chart = CategoryChartData(); chart.categories = months
+        for v in vendors:
+            chart.add_series(vendors[v], [round(monthly[(m,v)]/1e6,3) for m in months])
+        s.shapes.add_chart(XL_CHART_TYPE.COLUMN_STACKED, Inches(.8), Inches(1.7), Inches(11.6), Inches(4.9), chart)
+    else:
+        slide(prs, "Received value by month", period, ["No receipt transactions are available to chart."])
+    due_vendors = [v for v in vendors if score[v]["due_qty"] > 0]
+    if due_vendors:
+        s = slide(prs, "Vendor comparison", "On-time = capped quantity received by PO required date ÷ ordered quantity, for lines due by extract")
+        chart = CategoryChartData(); chart.categories = [vendors[v] for v in due_vendors]
+        chart.add_series("On-time %", [round(score[v]["on_time"]*100,1) for v in due_vendors])
+        s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(.8), Inches(1.65), Inches(11.6), Inches(4.9), chart)
+    else:
+        slide(prs, "Vendor comparison", period, ["No due-line service can be calculated without a receipt-based as-of date."])
+    focus = focus_vendor(score)
+    if focus is not None:
+        hot = score[focus]
+        bullets = [
+            f"{hot['on_time']:.1%} of due quantity arrived by required date; {hot['late_lines']} of {hot['due_lines']} due lines had a late receipt.",
+            f"{hot['late_promises']} of {hot['confirmed']} dated active confirmations promised after the PO required date.",
+            f"Late receipt exposure proxy: {hot['late_value']:,.0f} PO-price units, not a measured loss.",
+            "Validate due dates and posting lag, then discuss capacity, lead times, and a recovery plan."]
+        slide(prs, "Supplier to review", f"{hot['vendor']} • {period}", bullets)
+    else:
+        slide(prs, "Supplier review", period, ["No supplier can be ranked by on-time quantity from this extract."])
     slide(prs, "What the data says—and cannot say", "Separate operational evidence from accounting and causality", [
         "Receipt reversals are signed transactions; they reduce value in the month posted.",
-        "ERP PO-line received totals disagree with ledger on 169 lines; ledger drives this readout.",
-        "Ostmark's confirmations are EUR; PO-line prices appear converted. Confirm PO currency and FX policy.",
+        "The receipt ledger drives this readout; reconcile PO-line received totals separately.",
+        "Confirm PO currency and FX policy before treating values as financial actuals.",
         "On-time service uses receipt posting date as a proxy for arrival and PO required date as the target.",
         "Supplier mix and lead-time expectations differ; the scorecard is a call list, not a final sourcing verdict."])
-    slide(prs, "Scope choices and failure points", "A working first pass, with buyer control retained", [
-        "Built a local Streamlit desk and parsers for six supplied templates; new layouts and bad OCR need review.",
-        "No automatic PO changes, supplier master updates, or email send.",
-        "Candidate vendor part mappings are captured separately with evidence PDF; they are not approved master data.",
-        "A production version would add a review workflow, OCR confidence, template monitoring, and ERP integration."])
-    slide(prs, "Questions for Lisa", "These answers decide the next iteration", [
-        "What is the agreed meaning of ‘confirmed’ for partial services and header-only acknowledgments?",
-        "Which deviations require supplier contact, and what quantity/price/date tolerances apply?",
-        "Are vendor part cross-references already approved anywhere? Who owns and signs off changes?",
-        "How are revisions, split shipments, and invoices routed into Lisa's inbox?",
-        "Which PO dates are true need dates versus placeholder dates?"])
-    slide(prs, "Questions for the plant manager + missing data", "Needed before changing supplier policy", [
+    slide(prs, "Questions before a supplier decision", "Validate the KPI and business impact", [
         "What service measure matters most: line fill, quantity on time, lead-time adherence, or customer impact?",
         "Need physical receipt timestamp, original and revised required dates, PO currency/FX, invoice paid amounts, supplier capacity and expedite costs.",
         "Need defect/rework, cert compliance, production shortages, and part criticality to rank business impact.",
-        "Proposed next step: review Continental's overdue/open lines with scheduling, then validate the KPI and vendor part map with Lisa."])
+        "Review the selected supplier's overdue/open lines with scheduling before changing supplier policy."])
     out.parent.mkdir(parents=True, exist_ok=True)
     prs.save(out)
 
@@ -263,6 +261,6 @@ if __name__ == "__main__":
     vendors, lines, txns, by_line, conf, asof = load(a.db)
     months, monthly, score, details = metrics(vendors, lines, txns, by_line, conf, asof)
     workbook(a.out / "Vendor_performance.xlsx", vendors, months, monthly, score, details, asof)
-    presentation(a.out / "Beacon_case_presentation.pptx", vendors, months, monthly, score, asof)
-    print("As of", asof, "total", round(sum(x["value"] for x in score.values()),2))
-    for v, s in score.items(): print(v,round(s["value"],2),f"{s['on_time']:.1%}",f"{s['late_promise_pct']:.1%}")
+    presentation(a.out / "Vendor_performance_readout.pptx", vendors, months, monthly, score, asof)
+    print("As of", asof or "no receipts", "total", round(sum(x["value"] for x in score.values()),2))
+    for v, s in score.items(): print(v,round(s["value"],2),f"{s['on_time']:.1%}" if s["on_time"] is not None else "N/A",f"{s['late_promise_pct']:.1%}")

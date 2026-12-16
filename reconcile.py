@@ -4,14 +4,16 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -36,36 +38,67 @@ def iso(s, european=False):
         return ""
 
 
-def extract(path, cache):
-    reader = PdfReader(path)
-    text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
-    if text:
-        return text, "embedded text"
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest in cache:
-        return cache[digest], "OCR cache (SHA-256 verified)"
+def ocr_page(page):
+    """Read one scanned page so text on another page cannot hide it."""
     try:
         from io import BytesIO
         from PIL import Image
         import pytesseract
         scanned = []
-        for page in reader.pages:
-            for image in page.images:
-                scanned.append(pytesseract.image_to_string(Image.open(BytesIO(image.data)), lang="eng"))
+        for image in page.images:
+            scanned.append(pytesseract.image_to_string(Image.open(BytesIO(image.data)), lang="eng"))
         if any(x.strip() for x in scanned):
             return "\n".join(scanned).strip(), "Tesseract OCR"
     except Exception:
         pass
     if sys.platform == "darwin" and (ROOT / "ocr_pdf.swift").exists():
-        env = dict(__import__("os").environ)
-        env["SDKROOT"] = "/Library/Developer/CommandLineTools/SDKs/MacOSX14.4.sdk"
-        env["CLANG_MODULE_CACHE_PATH"] = "/private/tmp/beacon-clang-cache"
-        env["SWIFT_MODULECACHE_PATH"] = "/private/tmp/beacon-swift-cache"
-        run = subprocess.run(["swift", str(ROOT / "ocr_pdf.swift"), str(path)],
-                             capture_output=True, text=True, env=env)
-        if run.returncode == 0:
-            return run.stdout.split("\n", 1)[-1].strip(), "Apple Vision OCR"
+        try:
+            with TemporaryDirectory() as tmp:
+                page_pdf = Path(tmp) / "page.pdf"
+                writer = PdfWriter()
+                writer.add_page(page)
+                with page_pdf.open("wb") as target:
+                    writer.write(target)
+                env = os.environ.copy()
+                sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX14.4.sdk")
+                if sdk.exists():
+                    env["SDKROOT"] = str(sdk)
+                env["CLANG_MODULE_CACHE_PATH"] = str(Path(tmp) / "clang-cache")
+                env["SWIFT_MODULECACHE_PATH"] = str(Path(tmp) / "swift-cache")
+                run = subprocess.run(["swift", str(ROOT / "ocr_pdf.swift"), str(page_pdf)],
+                                     capture_output=True, text=True, env=env, timeout=90)
+                if run.returncode == 0:
+                    text = run.stdout.split("\n", 1)[-1].strip()
+                    if text:
+                        return text, "Apple Vision OCR"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return "", "extraction failed"
+
+
+def extract(path, cache):
+    reader = PdfReader(path)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest in cache:
+        return cache[digest], "OCR cache (SHA-256 verified)"
+    pages = []
+    methods = set()
+    failed = []
+    for index, page in enumerate(reader.pages, start=1):
+        embedded = (page.extract_text() or "").strip()
+        if embedded:
+            pages.append(embedded)
+            methods.add("embedded text")
+            continue
+        scanned, method = ocr_page(page)
+        if scanned:
+            pages.append(scanned)
+            methods.add(method)
+        else:
+            failed.append(str(index))
+    if failed:
+        methods.add("unreadable page " + ", ".join(failed))
+    return "\n".join(pages).strip(), " + ".join(sorted(methods)) if methods else "extraction failed"
 
 
 def identify_vendor(filename, text):
@@ -222,7 +255,7 @@ def make_workbook(data_dir, out):
                  "Liberty's two partial acknowledgments are combined. No printed price is treated as unknown.",
                  "Ostmark EUR prices are not compared directly with USD PO prices; validate agreed FX before changing a PO.",
                  "Vendor part mappings are candidate mappings inferred from the supplied PO context; verify before posting to a master.",
-                 "OCR cache is tied to exact PDF SHA-256. New scans need Apple Vision OCR on macOS or manual review."]:
+                 "OCR cache is tied to exact PDF SHA-256. New scans use Tesseract or Apple Vision OCR; review OCR output before changing POs."]:
         gs.append([line])
     for sheet in wb:
         sheet.freeze_panes = "A2" if sheet != gs else None
