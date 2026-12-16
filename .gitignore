@@ -5,9 +5,3 @@ __pycache__/
 Beacon_submission.zip
 Beacon_deploy_code.zip
 .streamlit/secrets.toml
-data/
-deliverables/
-CANDIDATE_PROMPT.docx
-ocr_cache.json
-SUBMISSION_EMAIL.txt
-TALK_TRACK.md

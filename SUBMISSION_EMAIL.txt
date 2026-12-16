@@ -1,0 +1,9 @@
+To: jeruttenberg@tinicum.com; agelman@tinicum.com; jdavis@tinicum.com; tboyle@tinicum.com; ngulri@tinicum.com
+Subject: Beacon Fasteners FDE case submission
+
+Hi Jacob, Arkady, Jackson, Tatum, and Neev,
+
+Attached is my Beacon Fasteners case submission. It includes a local browser interface for both tasks, a runnable PO confirmation reconciliation tool, Lisa's Excel action queue, an ERP-based vendor performance workbook, a presentation, and a short presentation guide. The README explains how to launch the interface, rebuild the outputs, and interpret the limits of the analysis.
+
+Best,
+[Your name]

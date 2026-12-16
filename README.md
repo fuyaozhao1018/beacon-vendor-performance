@@ -2,7 +2,7 @@
 
 ## Open the app
 
-On a Mac, double-click `start_app.command`. On first launch it creates a local Python environment and installs the listed dependencies; the browser opens the local purchasing desk. The full local handoff opens with the supplied case data. The code-only GitHub version opens in upload mode. Users can upload a new PO CSV plus confirmation PDFs, filter the action queue, inspect source PDFs, and download the Excel output. The second tab accepts an ERP SQLite extract with the same schema and generates a vendor-only workbook and presentation from its actual suppliers and receipts.
+On a Mac, double-click `start_app.command`. On first launch it creates a local Python environment and installs the listed dependencies; the browser opens the local purchasing desk. The GitHub and local versions both include the supplied case data, so the dashboard opens with a populated confirmation queue and vendor readout. Users can also upload a new PO CSV plus confirmation PDFs, filter the action queue, inspect source PDFs, and download the Excel output. The second tab accepts an ERP SQLite extract with the same schema and generates a vendor-only workbook and presentation from its actual suppliers and receipts.
 
 From a terminal on any supported Python platform:
 
@@ -15,7 +15,7 @@ The app binds to the local machine when launched with `start_app.command`. Stop 
 
 To check the interface after installing dependencies, run `python3 ui_smoke_test.py`. Run `python3 -m unittest regression_test` for upload and mixed-page regression checks.
 
-For a shareable hosted URL, see `DEPLOY.md`. The repository contains deployable code only; its `.gitignore` keeps the supplied purchasing data out of GitHub.
+For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the supplied case data and generated deliverables. Do not upload confidential new batches to a public app.
 
 ## Full local handoff extras
 
