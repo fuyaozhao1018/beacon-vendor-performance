@@ -1,16 +1,17 @@
 # Deploy to a shareable URL
 
-The app is ready for Streamlit Community Cloud. It uses `app.py` as its entrypoint, `requirements.txt` for Python packages, `packages.txt` for Linux OCR, and `.streamlit/config.toml` for the visual theme.
+The main application now uses React + TypeScript and FastAPI. It runs as one Docker web service: the Python API serves the built React assets and handles report generation. Streamlit Community Cloud can still run the legacy `app.py`, but it cannot host the React frontend.
 
-## Recommended path
+## Render deployment
 
-1. The complete case, including `data/`, the OCR cache, generated deliverables, and documentation, is in the public [beacon-vendor-performance](https://github.com/fuyaozhao1018/beacon-vendor-performance) repository. The cloud app opens with the included case data.
-2. Sign in at [Streamlit Community Cloud](https://share.streamlit.io/), choose **Create app**, select that repository and its `main` branch, and set the main file to `app.py`.
-3. In **Advanced settings**, select Python 3.12. Choose a subdomain if desired, then deploy. The result is a stable `https://<name>.streamlit.app/` URL.
-4. The app is public by default because the repository is public. Anyone with the URL can view the included case data and use the upload workflow.
+1. Open the [Deploy to Render link](https://render.com/deploy?repo=https://github.com/fuyaozhao1018/beacon-vendor-performance) and sign in to Render. The repository is public, and `render.yaml` defines one Docker web service on the free plan.
+2. Review the service name and region, then approve deployment. Render builds the React frontend and Python API from `Dockerfile`; `GET /api/health` is its health check.
+3. Open the generated `https://<service-name>.onrender.com/` URL. The included queue and vendor performance results should be visible without uploading files.
 
-The included case data and generated reports are public in GitHub and in the deployed app. Uploaded files are processed on the hosting server during the session; use a private deployment for confidential purchasing data.
+The free Render web service sleeps after inactivity, so its first request after a pause can take longer. Uploads are processed during the request and are not written to the repository. The included case data and generated reports are public in GitHub and in the deployed app.
 
-The four included scanned PDFs use a hash-checked OCR cache locally. New scans on Community Cloud use Tesseract, installed from `packages.txt`; OCR output still needs buyer review.
+## Other Docker hosts
 
-Official setup details: [deployment](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy), [dependencies](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies), [sharing](https://docs.streamlit.io/deploy/streamlit-community-cloud/share-your-app).
+Build with `docker build -t beacon-purchasing-desk .` and run with `docker run --rm -p 8000:8000 beacon-purchasing-desk`. The container listens on `0.0.0.0` and honors a `PORT` environment variable.
+
+The four scanned Continental PDFs use the included hash-checked OCR cache. New scans use Tesseract from the Docker image and still need buyer review.

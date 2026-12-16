@@ -1,21 +1,26 @@
-# Beacon Fasteners case handoff
+# Beacon Purchasing Desk
+
+React + TypeScript frontend with a FastAPI backend for supplier confirmation review and vendor performance. The Python reconciliation and reporting modules remain the single source of calculation logic. The public repository includes the case data, so the dashboard opens with populated results.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/fuyaozhao1018/beacon-vendor-performance)
 
 ## Open the app
 
-On a Mac, double-click `start_app.command`. On first launch it creates a local Python environment and installs the listed dependencies; the browser opens the local purchasing desk. The GitHub and local versions both include the supplied case data, so the dashboard opens with a populated confirmation queue and vendor readout. Users can also upload a new PO CSV plus confirmation PDFs, filter the action queue, inspect source PDFs, and download the Excel output. The second tab accepts an ERP SQLite extract with the same schema and generates a vendor-only workbook and presentation from its actual suppliers and receipts.
+On a Mac, double-click `start_app.command`. It installs the Python and Node dependencies if needed, builds the React frontend, and opens `http://127.0.0.1:8000`. The dashboard includes the supplied confirmation queue and vendor readout. Users can upload a new PO CSV plus confirmation PDFs or a compatible ERP SQLite extract, review recalculated results, open source PDFs, and download the generated Excel and presentation files.
 
-From a terminal on any supported Python platform:
+From a terminal on any supported platform with Python 3.12+ and Node 20.19+:
 
 ```sh
-python3 -m pip install -r requirements.txt
-python3 -m streamlit run app.py
+python3 -m pip install -r requirements-web.txt
+cd frontend && npm ci && npm run build && cd ..
+python3 -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-The app binds to the local machine when launched with `start_app.command`. Stop it by closing the terminal window or pressing Ctrl+C.
+The app binds to the local machine when launched with `start_app.command`. Stop it by closing the terminal window or pressing Ctrl+C. For frontend development, run `npm run dev` in `frontend/` alongside the API on port 8000; Vite serves the UI on port 5173 and proxies `/api`.
 
-To check the interface after installing dependencies, run `python3 ui_smoke_test.py`. Run `python3 -m unittest regression_test` for upload and mixed-page regression checks.
+To check the new app, install `requirements-test.txt` and run `python3 react_api_test.py`; run `npm run build` in `frontend/` to type-check and build. The previous Streamlit interface remains available through `start_streamlit.command`, and `ui_smoke_test.py` checks it. Run `python3 -m unittest regression_test` for report calculation checks.
 
-For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the supplied case data and generated deliverables. Do not upload confidential new batches to a public app.
+For a shareable hosted URL, see `DEPLOY.md`. The public repository includes the supplied case data and generated deliverables.
 
 ## Full local handoff extras
 

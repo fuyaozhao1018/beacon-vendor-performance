@@ -1,0 +1,8 @@
+pypdf==7.4.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+pytesseract==0.3.13
+Pillow==12.3.0
+fastapi==0.124.4
+uvicorn==0.38.0
+python-multipart==0.0.20

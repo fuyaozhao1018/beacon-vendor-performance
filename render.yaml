@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: beacon-purchasing-desk
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
